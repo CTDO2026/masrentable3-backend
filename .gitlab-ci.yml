@@ -1,0 +1,114 @@
+# Backend CI/CD — NestJS + TypeORM + PostgreSQL, deployed to Railway
+#
+# Rename this file to `.gitlab-ci.yml` at the repo root.
+# Fill in every `# TODO` before first use.
+#
+# Required CI/CD variables (Settings > CI/CD > Variables), Protected + Masked,
+# scoped to the matching Environment:
+#   RAILWAY_TOKEN_STAGING     (Railway project token, environment: staging)
+#   RAILWAY_TOKEN_PRODUCTION  (Railway project token, environment: production)
+#
+# Everything the running app needs (DATABASE_URL, JWT_SECRET, etc.) lives in
+# Railway's own environment variables per service — NOT here. This pipeline
+# only builds/tests/lints the code and tells Railway to deploy it.
+#
+# Security scanning: GitLab.com's SAST template is free-tier (included below).
+# Dependency Scanning is Ultimate-only as of 2026 — `npm audit` in the
+# dependency-audit job below is the free substitute, not a full replacement.
+
+include:
+  - template: Security/SAST.gitlab-ci.yml
+
+image: node:22-alpine
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "development"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+stages:
+  - install
+  - lint
+  - test
+  - build
+  - deploy
+
+default:
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - node_modules/
+    policy: pull-push
+
+install:
+  stage: install
+  script:
+    - npm ci
+  artifacts:
+    paths:
+      - node_modules/
+    expire_in: 1 hour
+
+lint:
+  stage: lint
+  needs: ["install"]
+  script:
+    - npm run lint
+
+test:
+  stage: test
+  needs: ["install"]
+  script:
+    - npm run test
+  # TODO: if you add e2e tests that need a real Postgres, add a `services:`
+  # block here with `postgres:16-alpine` and the matching DATABASE_URL.
+
+dependency-audit:
+  stage: test
+  needs: ["install"]
+  script:
+    - npm audit --omit=dev --audit-level=high
+  allow_failure: true # Starts non-blocking so day-one doesn't hard-fail the pipeline on
+  # pre-existing advisories in transitive deps. Remove this line once the
+  # team's ready to actually gate merges on new high/critical CVEs.
+
+build:
+  stage: build
+  needs: ["install"]
+  script:
+    - npm run build
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 hour
+
+deploy-staging:
+  stage: deploy
+  image: ghcr.io/railwayapp/cli:latest
+  needs: ["lint", "test", "build"]
+  environment:
+    name: staging
+    url: https://TODO-staging-backend.up.railway.app
+  variables:
+    RAILWAY_TOKEN: $RAILWAY_TOKEN_STAGING
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "development"'
+  script:
+    - railway up --service TODO-service-id --environment staging --ci
+
+deploy-production:
+  stage: deploy
+  image: ghcr.io/railwayapp/cli:latest
+  needs: ["lint", "test", "build"]
+  environment:
+    name: production
+    url: https://TODO-production-backend.up.railway.app
+  variables:
+    RAILWAY_TOKEN: $RAILWAY_TOKEN_PRODUCTION
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - railway up --service TODO-service-id --environment production --ci
