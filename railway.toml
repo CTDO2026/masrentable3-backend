@@ -1,0 +1,24 @@
+# Railway config-as-code: MasRentable3 backend (NestJS).
+#
+# MR2's backend repo also declares this service in .railway/railway.ts (Railway's IaC prunes
+# whatever that file leaves out, so it has to list every service in the project). Keep the
+# two in step until the project moves to the IaC file for good.
+
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+# Migrations run once per deploy, here, not once per replica on boot: TypeORM takes no lock
+# around migrationsRun, so two replicas could run the same migration at once. Leave
+# DB_MIGRATIONS_RUN unset on Railway. Same command as `npm run migrate:prod`; the runtime image
+# runs it with node directly.
+preDeployCommand = ["node node_modules/typeorm/cli.js migration:run -d dist/database/config/datasource.js"]
+
+# /health/ready checks MR3's Postgres, Redis and MR2's API, so a 503 means "don't route to
+# me yet". /health is only "the process is up".
+healthcheckPath = "/health/ready"
+healthcheckTimeout = 300
+
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
