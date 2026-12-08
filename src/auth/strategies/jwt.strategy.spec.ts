@@ -10,7 +10,14 @@ const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
 const ID = '6c7a2e2b-55a1-4b8f-9d0e-1f2a3b4c5d6e';
-const TOKEN: JwtPayload = { sub: ID, name: 'Token', email: 'viejo@x.test', role: UserRole.SUPER_USER, entidadId: null, mustChangePassword: false };
+const TOKEN: JwtPayload = {
+  sub: ID,
+  name: 'Token',
+  email: 'viejo@x.test',
+  role: UserRole.SUPER_USER,
+  entidadId: null,
+  mustChangePassword: false,
+};
 
 function estrategia(usuario: Record<string, unknown> | null) {
   const config = { get: jest.fn().mockReturnValue(PEM.replace(/\n/g, '\\n')) } as unknown as ConfigService;

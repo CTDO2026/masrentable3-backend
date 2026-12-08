@@ -4,7 +4,7 @@ import { Roles } from '@auth/decorators/roles.decorator';
 import { CurrentUser } from '@auth/decorators/current-user.decorator';
 import { JwtPayload } from '@auth/interfaces/jwt-payload.interface';
 import { createResponse } from '@common/mapper/api-response.mapper';
-import { PaginationDto } from '@common/dto/pagination.dto';
+import { SeguimientosFiltroDto } from './dto/seguimientos-filtro.dto';
 import { ROLES_MR3, UserRole } from 'src/mr2/enums/mr2.enums';
 import { SeguimientosService } from './seguimientos.service';
 import { SeguimientosIntakeService } from './seguimientos-intake.service';
@@ -20,14 +20,14 @@ export class SeguimientosController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Follow-ups visible to this account, newest first' })
-  async listar(@CurrentUser() actor: JwtPayload, @Query() { offset, limit }: PaginationDto) {
-    const { data, total, offset: desde, limit: cuantos } = await this.seguimientos.listar(actor, offset, limit);
+  @ApiOperation({ summary: 'Follow-ups visible to this account, newest first, with their progress' })
+  async listar(@CurrentUser() actor: JwtPayload, @Query() filtro: SeguimientosFiltroDto) {
+    const { data, total, offset: desde, limit: cuantos } = await this.seguimientos.listar(actor, filtro);
     return createResponse({ success: true, message: `${total} seguimiento(s)`, data, meta: { total, offset: desde, limit: cuantos } });
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'One follow-up, with the acta summary and the actions agreed in MR2' })
+  @ApiOperation({ summary: 'One follow-up: acta summary, actions agreed in MR2, and its group sessions' })
   async detalle(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
     return createResponse({ success: true, message: 'Seguimiento', data: await this.seguimientos.detalle(actor, id) });
   }

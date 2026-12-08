@@ -1,41 +1,53 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { JwtPayload } from '@auth/interfaces/jwt-payload.interface';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
 import { SesionEstado, isGlobalRole } from 'src/mr2/enums/mr2.enums';
-import { Seguimiento } from './entities/seguimiento.entity';
+import { PlanSeguimientoService } from 'src/sesiones-grupales/plan-seguimiento.service';
+import { Participacion, SESIONES_DEL_PLAN } from 'src/sesiones-grupales/entities/participacion.entity';
+import { SesionGrupal } from 'src/sesiones-grupales/entities/sesion-grupal.entity';
+import { Seguimiento, SeguimientoEstado } from './entities/seguimiento.entity';
 
 /**
  * Who sees which follow-ups follows MR2's rule: the three global roles see every entidad, and
  * an entidad-bound account sees only its own. The entidad comes from MR2's `users` row, which
  * JwtStrategy re-read on this very request.
  */
-function alcance(actor: JwtPayload): FindOptionsWhere<Seguimiento> {
-  if (isGlobalRole(actor.role)) return {};
+function conAlcance(consulta: SelectQueryBuilder<Seguimiento>, actor: JwtPayload): SelectQueryBuilder<Seguimiento> {
+  if (isGlobalRole(actor.role)) return consulta;
   if (!actor.entidadId) throw new ForbiddenException({ code: 'SIN_ENTIDAD', message: 'Su cuenta no está asociada a ninguna entidad' });
-  return { entidadId: actor.entidadId };
+  return consulta.andWhere('s.entidad_id = :entidad', { entidad: actor.entidadId });
 }
 
 @Injectable()
 export class SeguimientosService {
   constructor(
     @InjectRepository(Seguimiento) private readonly repo: Repository<Seguimiento>,
+    @InjectDataSource() private readonly db: DataSource,
     private readonly mr2: Mr2LecturaService,
+    private readonly plan: PlanSeguimientoService,
   ) {}
 
-  async listar(actor: JwtPayload, offset = 0, limit = 50) {
-    const [filas, total] = await this.repo.findAndCount({
-      where: alcance(actor),
-      order: { iniciadoAt: 'DESC' },
-      skip: offset,
-      take: Math.min(limit, 200),
-    });
+  async listar(
+    actor: JwtPayload,
+    { offset = 0, limit = 50, pendientes = false }: { offset?: number; limit?: number; pendientes?: boolean },
+  ) {
+    let consulta = conAlcance(this.repo.createQueryBuilder('s'), actor);
+    if (pendientes) {
+      consulta = consulta
+        .andWhere('s.estado = :activo', { activo: SeguimientoEstado.ACTIVO })
+        .andWhere(
+          `(SELECT count(*) FROM participaciones p WHERE p.seguimiento_id = s.id AND p.estado IN ('ASIGNADA', 'ASISTIO')) < :plan`,
+          { plan: SESIONES_DEL_PLAN },
+        );
+    }
+    const [filas, total] = await consulta.orderBy('s.iniciadoAt', 'DESC').offset(offset).limit(Math.min(limit, 200)).getManyAndCount();
     return { data: await this.componer(filas), total, offset, limit };
   }
 
   async detalle(actor: JwtPayload, id: string) {
-    const fila = await this.repo.findOne({ where: { ...alcance(actor), id } });
+    const fila = await conAlcance(this.repo.createQueryBuilder('s'), actor).andWhere('s.id = :id', { id }).getOne();
     if (!fila) throw new NotFoundException({ code: 'SEGUIMIENTO_NOT_FOUND', message: 'No existe ese seguimiento' });
 
     const [compuesto] = await this.componer([fila]);
@@ -57,7 +69,42 @@ export class SeguimientosService {
         responsable: accion.responsable,
         plazoDias: accion.plazoDias,
       })),
+      sesiones: await this.historial(fila.id),
     };
+  }
+
+  /**
+   * Every seat the company has held, oldest first, with the session it was in. Rescheduled and
+   * withdrawn seats stay in, so the chain of moves (`reprogramadaDe`) reads as it happened.
+   */
+  private async historial(seguimientoId: string) {
+    const participaciones = await this.db.manager.find(Participacion, { where: { seguimientoId }, order: { createdAt: 'ASC' } });
+    const sesiones = participaciones.length
+      ? await this.db.manager.find(SesionGrupal, { where: { id: In([...new Set(participaciones.map((p) => p.sesionGrupalId))]) } })
+      : [];
+    const porId = new Map(sesiones.map((s) => [s.id, s]));
+    return participaciones.map((p) => {
+      const sesion = porId.get(p.sesionGrupalId);
+      return {
+        participacionId: p.id,
+        estado: p.estado,
+        asistenciaOrigen: p.asistenciaOrigen,
+        asistenciaAt: p.asistenciaAt,
+        motivo: p.motivo,
+        reprogramadaDe: p.reprogramadaDe,
+        createdAt: p.createdAt,
+        sesion: sesion
+          ? {
+              id: sesion.id,
+              titulo: sesion.titulo,
+              inicioAt: sesion.inicioAt,
+              finAt: sesion.finAt,
+              modalidad: sesion.modalidad,
+              estado: sesion.estado,
+            }
+          : null,
+      };
+    });
   }
 
   /**
@@ -67,22 +114,28 @@ export class SeguimientosService {
    * that visible instead of silently following up on an acta that no longer stands.
    */
   private async componer(filas: Seguimiento[]) {
-    const [empresas, entidades, sesiones, profesionales] = await Promise.all([
+    const [empresas, entidades, sesiones, profesionales, progreso] = await Promise.all([
       this.mr2.empresasPorId(filas.map((fila) => fila.empresaId)),
       this.mr2.entidadesPorId(filas.map((fila) => fila.entidadId)),
       this.mr2.sesionesPorId(filas.map((fila) => fila.sesionId)),
       this.mr2.usuariosPorId(filas.map((fila) => fila.profesionalId)),
+      this.plan.progreso(
+        this.db.manager,
+        filas.map((fila) => fila.id),
+      ),
     ]);
 
     return filas.map((fila) => {
       const empresa = empresas.get(fila.empresaId);
       const sesion = sesiones.get(fila.sesionId);
+      const avance = progreso.get(fila.id) ?? { asistidas: 0, asignadas: 0 };
       return {
         id: fila.id,
         estado: fila.estado,
         iniciadoAt: fila.iniciadoAt,
         sesionId: fila.sesionId,
         sesionVigente: sesion?.estado === SesionEstado.FIRMADA && sesion.planSeguimiento,
+        progreso: { ...avance, porAsignar: Math.max(0, SESIONES_DEL_PLAN - avance.asistidas - avance.asignadas), total: SESIONES_DEL_PLAN },
         empresa: empresa
           ? {
               id: empresa.id,

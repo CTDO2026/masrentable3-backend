@@ -1,9 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-
-// @nestjs/schedule ships ESM only. Node runs it fine (require(esm), Node >= 22), but Jest's
-// CommonJS runtime cannot load it, and this spec never schedules anything anyway.
-jest.mock('@nestjs/schedule', () => ({ SchedulerRegistry: class {} }));
-
+// A stub in Jest (test/stubs/nestjs-schedule.ts): the real package is ESM only.
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Repository } from 'typeorm';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
 import { MR2 } from './mr2.constants';
-import { SesionEstado } from './enums/mr2.enums';
+import { SesionEstado, UserRole } from './enums/mr2.enums';
 import { Mr2Empresa, Mr2Entidad, Mr2Sesion, Mr2SesionAccion, Mr2Usuario } from './entities/mr2.entities';
 
 /**
@@ -29,6 +29,11 @@ export class Mr2LecturaService {
     if (!ids.length) return new Map();
     const filas = await this.usuarios.find({ where: { id: In([...new Set(ids)]) } });
     return new Map(filas.map((fila) => [fila.id, fila]));
+  }
+
+  /** Active accounts with one of these roles, by name. For choosing who runs a group session. */
+  usuariosActivos(roles: readonly UserRole[]): Promise<Mr2Usuario[]> {
+    return this.usuarios.find({ where: { isActive: true, role: In([...roles]) }, order: { name: 'ASC' } });
   }
 
   async entidadesPorId(ids: string[]): Promise<Map<string, Mr2Entidad>> {

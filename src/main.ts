@@ -6,11 +6,19 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { QueryFailedFilter } from '@common/filters/query-failed.filter';
 import { ConfigService } from '@nestjs/config';
+import { TURNSTILE_HEADER } from '@common/decorators/turnstile.decorator';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   app.use(helmet());
+
+  /**
+   * Behind a platform proxy the caller's IP arrives in X-Forwarded-For and req.ip is the proxy.
+   * Without this the throttler on the public attendance form would count every company as one
+   * client, and the IP stored with each submission would be the proxy's. Same as MR2.
+   */
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   app.setGlobalPrefix('api/v1', {
     exclude: [
@@ -66,7 +74,8 @@ async function bootstrap() {
   app.enableCors({
     origin: isLocal ? '*' : allowedOrigins,
     methods: 'GET, POST, PUT, PATCH, DELETE',
-    allowedHeaders: 'Content-Type, Authorization',
+    // The Turnstile token travels in a header (see @Turnstile()), so the preflight must allow it.
+    allowedHeaders: ['Content-Type', 'Authorization', TURNSTILE_HEADER].join(', '),
   });
 
   if (isLocal) {

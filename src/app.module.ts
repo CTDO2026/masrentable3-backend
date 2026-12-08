@@ -12,6 +12,8 @@ import { AuthModule } from './auth/auth.module';
 import { AuditModule } from './audit/audit.module';
 import { Mr2Module } from './mr2/mr2.module';
 import { SeguimientosModule } from './seguimientos/seguimientos.module';
+import { CorreosModule } from './correos/correos.module';
+import { SesionesGrupalesModule } from './sesiones-grupales/sesiones-grupales.module';
 
 @Module({
   imports: [
@@ -32,7 +34,11 @@ import { SeguimientosModule } from './seguimientos/seguimientos.module';
     Mr2Module,
     AuthModule,
     AuditModule,
+    // Outbox for every email to a company. Global.
+    CorreosModule,
     SeguimientosModule,
+    // Group sessions, seats, attendance links (and the one public route).
+    SesionesGrupalesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

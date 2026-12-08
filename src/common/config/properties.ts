@@ -42,4 +42,25 @@ export const Properties = () => ({
 
   // Redis — rate-limit counters only (refresh tokens live in MR2).
   redis_url: process.env.REDIS_URL,
+
+  // ── Email (the companies in the follow-up plan) ───────────────────────────────────────
+  /** Blank is allowed: mail is only really sent in prod or with EMAIL_REDIRECT_TO. */
+  resend_api_key: process.env.RESEND_API_KEY,
+  from_email: process.env.FROM_EMAIL,
+  /** Outside prod, deliver every email to this address instead of the company's. */
+  email_redirect_to: process.env.EMAIL_REDIRECT_TO,
+
+  /** Cloudflare Turnstile, on the public attendance form. Required in prod. */
+  turnstile_secret_key: process.env.TURNSTILE_SECRET_KEY,
+
+  /**
+   * How long an attendance link stays open after a session ends, in minutes. Also how early
+   * it opens: a quarter of this before the start, so people arriving early can register.
+   */
+  /**
+   * Key the attendance-link tokens are derived from (HMAC of the link's id). Lets staff show a
+   * link again without storing it. Rotating it invalidates every open link.
+   */
+  asistencia_enlace_secreto: process.env.ASISTENCIA_ENLACE_SECRETO,
+  asistencia_gracia_minutos: Number.parseInt(process.env.ASISTENCIA_GRACIA_MINUTOS ?? '', 10) || 60,
 });

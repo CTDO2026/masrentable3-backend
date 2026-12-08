@@ -49,6 +49,7 @@
     "passport-jwt": "^4.0.1",
     "pg": "^8.22.0",
     "reflect-metadata": "^0.2.2",
+    "resend": "^6.43.0",
     "rxjs": "^7.8.2",
     "typeorm": "^0.3.20",
     "typeorm-naming-strategies": "^4.1.0"
@@ -89,6 +90,7 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "moduleNameMapper": {
+      "^@nestjs/schedule$": "<rootDir>/testing/nestjs-schedule.stub.ts",
       "^src/(.*)$": "<rootDir>/$1",
       "^@common/(.*)$": "<rootDir>/common/$1",
       "^@database/(.*)$": "<rootDir>/database/$1",

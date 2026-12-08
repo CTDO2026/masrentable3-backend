@@ -31,4 +31,20 @@ export const PropertiesValidationSchema = Joi.object({
   INTAKE_INTERVALO_SEGUNDOS: Joi.number().integer().min(10).optional(),
 
   REDIS_URL: Joi.string().required(),
+
+  // Email. RESEND_API_KEY may be blank: EmailService only really sends in prod, or anywhere
+  // EMAIL_REDIRECT_TO is set. Same rules as MasRentable2.
+  RESEND_API_KEY: Joi.string().allow('').optional(),
+  FROM_EMAIL: Joi.string().email().required(),
+  EMAIL_REDIRECT_TO: Joi.string().email().optional(),
+
+  // Blank disables the check; TurnstileService refuses to boot in prod without it.
+  TURNSTILE_SECRET_KEY: Joi.string().allow('').optional(),
+
+  ASISTENCIA_ENLACE_SECRETO: Joi.string().min(32).required(),
+  ASISTENCIA_GRACIA_MINUTOS: Joi.number()
+    .integer()
+    .min(0)
+    .max(24 * 60)
+    .optional(),
 });
