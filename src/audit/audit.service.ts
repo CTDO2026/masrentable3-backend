@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
 import { AuditLogParams, AuditLogsFilter } from './interfaces/audit-log.interface';
+import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
 
 export interface AuditLogRow {
   id: string;
@@ -24,6 +25,7 @@ export class AuditService {
   constructor(
     @InjectRepository(AuditLog)
     private readonly repo: Repository<AuditLog>,
+    private readonly mr2: Mr2LecturaService,
   ) {}
 
   async log(params: AuditLogParams): Promise<void> {
@@ -35,7 +37,7 @@ export class AuditService {
   }
 
   /**
-   * Generic filtered listing, joined once to `users` for the actor's name/email.
+   * Generic filtered listing. The actor's name/email come from MasRentable2 (see below).
    *
    * MasRentable's version of this grew a dozen entity-specific LEFT JOINs to resolve
    * "what does entity_id actually refer to" for its domain tables — that's genuinely
@@ -50,15 +52,12 @@ export class AuditService {
 
     const qb = this.repo
       .createQueryBuilder('al')
-      .leftJoin('users', 'u', 'u.id = al.changed_by')
       .select([
         'al.id AS "id"',
         'al.entity_name AS "entityName"',
         'al.entity_id AS "entityId"',
         'al.action AS "action"',
         'al.changed_by AS "changedBy"',
-        'u.name AS "changedByName"',
-        'u.email AS "changedByEmail"',
         'al.previous_value AS "previousValue"',
         'al.new_value AS "newValue"',
         'al.metadata AS "metadata"',
@@ -76,7 +75,15 @@ export class AuditService {
     if (filters.dateFrom) qb.andWhere('al.created_at >= :dateFrom', { dateFrom: filters.dateFrom });
     if (filters.dateTo) qb.andWhere('al.created_at <= :dateTo', { dateTo: filters.dateTo });
 
-    const [data, total] = await Promise.all([qb.getRawMany<AuditLogRow>(), qb.getCount()]);
+    const [filas, total] = await Promise.all([qb.getRawMany<AuditLogRow>(), qb.getCount()]);
+
+    // Accounts live in MasRentable2, so the actor's name is looked up there in one batch
+    // instead of joined: there is no `users` table in this database.
+    const actores = await this.mr2.usuariosPorId(filas.map((fila) => fila.changedBy).filter((id): id is string => !!id));
+    const data = filas.map((fila) => {
+      const actor = fila.changedBy ? actores.get(fila.changedBy) : undefined;
+      return { ...fila, changedByName: actor?.name ?? null, changedByEmail: actor?.email ?? null };
+    });
 
     return { data, total, offset, limit };
   }

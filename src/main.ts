@@ -71,24 +71,30 @@ async function bootstrap() {
 
   if (isLocal) {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('Backend Skeleton API')
+      .setTitle('MasRentable3 API')
       .setDescription(
-        'REST API base — JWT (Passport, RS256) auth, PostgreSQL/TypeORM, Redis, email OTP flows, ' +
-          'audit log, health probe. Responses are wrapped in a standard envelope: `{ success, message, data?, error?, meta? }`.',
+        'Follow-up plans for companies attended in MasRentable2. Authenticate with an access token issued by ' +
+          "MasRentable2's POST /api/v1/auth/login (this API issues none). Responses use the envelope " +
+          '`{ success, message, data?, error?, meta? }`.',
       )
       .setVersion('1.0')
       .addBearerAuth(
-        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Access token issued by POST /api/v1/auth/login' },
+        {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Access token issued by MasRentable2 (POST /api/v1/auth/login on the MR2 API)',
+        },
         'bearer',
       )
       .addTag('health', 'Service liveness probe')
-      .addServer('http://localhost:3000', 'Local')
+      .addServer('http://localhost:3001', 'Local')
       .build();
     const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('docs', app, swaggerDocument, { swaggerOptions: { persistAuthorization: true } });
   }
 
-  const port = process.env.PORT || 3000;
+  const port = process.env.PORT || 3001;
   await app.listen(port);
   new Logger('Bootstrap').log(`Server listening on port ${port}`);
 }

@@ -15,7 +15,8 @@ export class CreateAuditLogsTable1735689600002 implements MigrationInterface {
         entity_name    VARCHAR       NOT NULL,
         entity_id      UUID          NOT NULL,
         action         audit_action  NOT NULL,
-        changed_by     UUID          REFERENCES users(id) ON DELETE SET NULL,
+        -- MasRentable2 users.id. No FK: accounts live in MR2's database, not this one.
+        changed_by     UUID,
         previous_value JSONB,
         new_value      JSONB,
         metadata       JSONB,

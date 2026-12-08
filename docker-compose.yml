@@ -1,10 +1,10 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: backend-skeleton-postgres
+    container_name: masrentable3-postgres
     restart: always
     ports:
-      - "7600:5432"
+      - "7610:5432"
     environment:
       POSTGRES_USER: ${DB_USERNAME}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -21,10 +21,10 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: backend-skeleton-redis
+    container_name: masrentable3-redis
     restart: always
     ports:
-      - "6379:6379"
+      - "7611:6379"
     volumes:
       - redis-data:/data
     healthcheck:

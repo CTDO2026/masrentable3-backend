@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '@auth/decorators/roles.decorator';
-import { UserRole } from 'src/users/enums/user.enum';
+import { UserRole } from 'src/mr2/enums/mr2.enums';
 import { createResponse } from '@common/mapper/api-response.mapper';
 import { AuditService } from './audit.service';
 import { AuditLogsFilter } from './interfaces/audit-log.interface';
@@ -54,7 +54,7 @@ export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get('logs')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Roles(UserRole.SUPER_USER, UserRole.ADMIN_CTDO)
   @ApiOperation({ summary: 'List audit logs with optional filters and pagination' })
   async getLogs(@Query() query: AuditLogsQueryDto) {
     const result = await this.auditService.findAll(query);

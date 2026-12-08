@@ -2,25 +2,21 @@ import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { CommonModule } from './common/common.module';
 import { HealthModule } from './health/health.module';
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
-import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { AuditModule } from './audit/audit.module';
-import { OtpModule } from './otp/otp.module';
-import { SeederModule } from '@database/seeds/seed.module';
+import { Mr2Module } from './mr2/mr2.module';
+import { SeguimientosModule } from './seguimientos/seguimientos.module';
 
 @Module({
   imports: [
     HealthModule,
-    // Storage backend matters here, not just the limit: the default (no `storage` option) keeps
-    // counters in-process. The moment this runs as more than one Railway replica, each instance
-    // enforces the limit independently — N replicas silently means N× the intended rate — and
-    // every redeploy resets everyone's counters to zero. Backing it with Redis (already a
-    // dependency for refresh tokens) makes the limit real across replicas and restarts.
+    // Redis-backed so the limit holds across replicas and restarts (see the skeleton note).
     ThrottlerModule.forRootAsync({
       imports: [RedisModule],
       inject: [RedisService],
@@ -29,14 +25,14 @@ import { SeederModule } from '@database/seeds/seed.module';
         storage: new ThrottlerStorageRedisService(redisService.getClient()),
       }),
     }),
+    ScheduleModule.forRoot(),
     CommonModule,
     RedisModule,
-    UsersModule,
+    // MasRentable2: read-only database connection + API client. Global.
+    Mr2Module,
     AuthModule,
     AuditModule,
-    OtpModule,
-    SeederModule,
-    // Add your domain modules here as the project grows.
+    SeguimientosModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

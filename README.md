@@ -1,85 +1,60 @@
-# NestJS Backend Skeleton
+# MasRentable3 — API
 
-A reusable starting point for a new backend project — NestJS 11 + TypeORM + PostgreSQL + Redis,
-with the infrastructure a real project needs on day one already wired up, and no business logic
-baked in. Clone or fork it, extend the pieces called out below, and start building the actual
-domain modules for whatever the project is.
+Follow-up plans for companies attended in **MasRentable2** (MR2). A company enters MasRentable3
+when the consultant ticks *plan de seguimiento* in the MR2 acta and the empresario signs it.
 
-## What's included
+NestJS 11 + TypeORM + PostgreSQL + Redis, from the same skeleton as MR2's backend.
 
-- **Auth**: JWT via Passport, signed with **RS256** (asymmetric — the private key never has to
-  live anywhere the public key does), access + refresh tokens (refresh tokens live in Redis, not
-  the JWT itself, so they can be revoked). Register / login / refresh / logout / change-password /
-  me.
-- **Email verification & password reset**: OTP-code based (6-digit codes, 15min TTL, 5 wrong-
-  attempt lockout), fully generic — not tied to any particular signup flow.
-- **Users**: role-based (`USER` / `ADMIN` / `SUPER_ADMIN` by default — extend the enum for a real
-  hierarchy), admin-created accounts get a temp password + forced change-password on first login,
-  self-registered accounts verify by email instead.
-- **Audit log**: generic `log()` / `findByEntity()` / `findAll()` — add entity-specific joins to
-  `findAll()` as domain modules take shape (see the comment in `audit.service.ts`).
-- **PostgreSQL via TypeORM**: snake_case naming strategy, migrations split into `ddl/` and `dml/`
-  folders, migrations run automatically on boot (`migrationsRun: true`).
-- **Redis**: thin `ioredis` wrapper used for refresh tokens and rate-limit storage today — reach
-  for it for caching/queues as needed. The client is configured with a `commandTimeout` so that a
-  Redis outage fails fast and predictably instead of individual requests hanging for several
-  seconds while ioredis retries in the background.
-- **Rate limiting**: Redis-backed via `@nest-lab/throttler-storage-redis` (60 requests/60s by
-  default, see `app.module.ts`) so the limit is enforced correctly across multiple deployed
-  replicas instead of each instance counting independently. The global guard is wrapped
-  (`AppThrottlerGuard`) to fail *open* if Redis itself is unreachable — a rate-limiter outage
-  degrades to "no rate limiting" rather than 500ing every request in the app, including the health
-  check.
-- **Health checks**: a liveness probe at `GET /health` that stays fast and dependency-free by
-  design, and a readiness probe at `GET /health/ready` that actually checks Postgres and Redis and
-  returns 503 if either is down. Point your platform's health check at `/health/ready` if you want
-  it to stop routing traffic to an instance that's up but can't actually serve requests.
-- **Standard API envelope**: every response is `{ success, message, data?, error?, meta? }` via
-  `createResponse()`, with Swagger decorators (`ApiOkResponseData`) that document the wrapped shape
-  correctly.
-- **Global exception handling**: Postgres constraint violations (`23505`, `23503`, etc.) are
-  mapped to stable error codes instead of leaking raw driver errors.
-- **Helmet, CORS** with an extra-origins allow-list for preview/staging deploys.
-- **`.gitlab-ci.yml`**: install → lint → test → build → deploy, wired for a `main`/`development`
-  branching model and Railway CLI deploy, plus GitLab's free-tier SAST scan and an `npm audit`
-  dependency check (non-blocking by default — see the CI/CD section below).
+## How it relates to MasRentable2
 
-## What's deliberately NOT included
+The coupling runs **one way**. MasRentable3 reads and calls MR2. MR2 never calls MasRentable3
+and holds no MasRentable3 URL or credential.
 
-File storage, PDF generation, spreadsheet export, CAPTCHA, and i18n are all straightforward NestJS
-modules that plenty of projects need — they're just not included here because not *every* project
-needs them, and it's easier to add a module than to strip one out cleanly. Add them per-project
-when the actual requirement shows up.
+| Need | How | Where |
+| --- | --- | --- |
+| Read MR2 data (companies, actas, users) | Directly from MR2's Postgres, as the SELECT-only role `mr3_lector` | `src/mr2/` (`Mr2LecturaService`) |
+| Write to MR2 | MR2's API under `/servicio-mr3/*`, with a shared secret | `src/mr2/mr2-api.client.ts` |
+| Log in | With the MR2 account. MR2 issues the token; this API verifies it with MR2's **public** key | `src/auth/strategies/jwt.strategy.ts` |
+| MasRentable3's own data | Its own Postgres and migrations | `src/seguimientos/`, `src/database/` |
+
+- **No accounts here.** There is no `users` table, no login, no refresh and no password change.
+  `JwtStrategy` re-reads the MR2 user on every request, so a deactivation or role change in
+  MR2 applies at once.
+- **No copies of MR2 data.** Rows here store MR2 uuids (no cross-database FKs). Names and
+  states are read live, so they cannot drift.
+- **Schema drift fails the boot.** `Mr2SchemaCheck` compares every mirrored column in
+  `src/mr2/entities/mr2.entities.ts` with what `mr3_lector` can see. A rename in MR2, or a grant
+  missing from MR2's `scripts/sql/mr3-lector.sql`, stops the deploy with the column named.
+  To mirror a new column, add it to the entity **and** grant it in MR2's script.
+- **Intake.** `SeguimientosIntakeService` polls MR2 for signed actas with the plan
+  (`INTAKE_INTERVALO_SEGUNDOS`, default 60) and creates one `seguimiento` per acta. It is
+  idempotent (UNIQUE `sesion_id`), so overlap windows, retries and several replicas are all
+  safe. `POST /api/v1/seguimientos/intake` runs a pass immediately.
+- **Writes to MR2** need the acting user: pass `actuadoPor: user.sub` to `Mr2ApiClient`. MR2
+  then applies that person's role and entidad scope and audits under their id. Add the route on
+  MR2's `ServicioMr3Controller` first.
 
 ## Getting started
 
-1. `npm install`
-2. Generate JWT RS256 keys and paste them into `.env` (see `.env.example` for the exact `openssl`
-   commands).
-3. `docker compose up -d --wait db redis` (or point `DB_*` / `REDIS_URL` at existing instances).
-4. `npm run migrate` — runs the starter migrations (users, otp_codes, audit_logs).
-5. `npm run start:dev`. Swagger docs at `http://localhost:3000/docs` (local only).
-6. Optional: set `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` in `.env` to auto-create an admin on
-   first boot.
+1. `npm ci`
+2. MR2 running locally (its API on :3000, its Postgres on :7600), with:
+   - `MR3_SERVICE_SECRET` set in MR2's `.env` (at least 32 chars);
+   - the `mr3_lector` role created from MR2's `scripts/sql/mr3-lector.sql`.
+3. `cp .env.example .env`, then fill in:
+   - `MR2_DB_URL` with `mr3_lector`'s password;
+   - `MR2_SERVICE_SECRET` with the same value as MR2's `MR3_SERVICE_SECRET`;
+   - `JWT_PUBLIC_KEY` with MR2's public key.
+4. `npm run dev`. It starts this app's Postgres (:7610) and Redis (:7611) and runs on :3001.
+   Migrations run on boot locally. Swagger is at `http://localhost:3001/docs`.
 
-## Extending for a real project
+`/health/ready` checks this app's Postgres and Redis, MR2's Postgres, and MR2's API with the
+secret.
 
-- **`RegisterDto`** (`src/auth/dtos/register.dto.ts`) is intentionally bare-bones (name/email/
-  password). This is the file you'll extend immediately — add whatever fields the real
-  registration form actually needs.
-- **`UserRole`** (`src/users/enums/user.enum.ts`) ships with 3 generic tiers. Extend the enum and
-  `CREATABLE_ROLES` together.
-- **Email templates** live inline in `src/common/services/email.service.ts` (a `TEMPLATES` map)
-  rather than as separate `.hbs` files — swap in a `templates/` directory + filesystem loader once
-  there are more than a couple of emails to send.
-- **Email provider**: `EmailService` + `ResendClient` assume Resend. Swap `resend-client.service.ts`
-  for another provider's SDK if preferred — nothing else needs to change.
+## Deploying
 
-## CI/CD
-
-`.gitlab-ci.yml` expects `RAILWAY_TOKEN_STAGING` / `RAILWAY_TOKEN_PRODUCTION` as protected,
-environment-scoped GitLab CI/CD variables, and deploys on push to `development` (staging) / `main`
-(production). Fill in the `# TODO` placeholders (Railway service ID, deploy URLs) before first use.
-The `dependency-audit` job (`npm audit`) is set to `allow_failure: true` so it doesn't block the
-pipeline on pre-existing advisories from day one — remove that line once the project is ready to
-actually gate merges on new high/critical CVEs.
+- Run migrations in a release step (`npm run migrate:prod`) with `DB_MIGRATIONS_RUN` unset.
+  That applies only to this app's own database: the `mr2` connection has no migrations.
+- MR2's Postgres must be reachable from wherever this runs: Railway's private network if it is
+  in the same project, otherwise MR2's public proxy over TLS.
+- Add this app's frontend origin to MR2's `CORS_EXTRA_ORIGINS`, and its hostname to MR2's
+  Turnstile widget. The frontend logs in against MR2's API.
