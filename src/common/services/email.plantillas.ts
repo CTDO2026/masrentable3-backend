@@ -121,10 +121,7 @@ export const PLANTILLAS = {
         ) +
         ficha(datos) +
         unirse(datos) +
-        aviso(
-          'Al comienzo de la sesión le compartiremos un enlace para registrar su asistencia con este mismo correo. ' +
-            'Si no puede asistir, avísenos para pasarle a otra fecha.',
-        ),
+        aviso('Al comienzo de la sesión le compartiremos un enlace para registrar su asistencia con este mismo correo.'),
     ),
 
   'sesion-reprogramada': (datos: DatosSesion & { fechaAnterior: string }) =>
@@ -165,8 +162,7 @@ export const PLANTILLAS = {
           datos.asistidas >= 3
             ? 'Con esta completó las tres sesiones de su plan de seguimiento. ¡Gracias por acompañarnos!'
             : `Lleva ${datos.asistidas} de 3 sesiones de su plan de seguimiento.`,
-        ) +
-        aviso('Si usted no estuvo en esta sesión, responda a quien le acompaña en el programa.'),
+        ),
     ),
 } as const;
 
