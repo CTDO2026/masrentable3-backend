@@ -33,6 +33,7 @@ const activo = {
   entidadId: 'e1',
   isActive: true,
   mustChangePassword: false,
+  accesoMr3: true,
 };
 
 describe('JwtStrategy (tokens de MasRentable2)', () => {
@@ -55,6 +56,12 @@ describe('JwtStrategy (tokens de MasRentable2)', () => {
 
   it('no deja entrar al rol retirado', async () => {
     await expect(estrategia({ ...activo, role: UserRole.ANALISTA_ENTIDAD }).validate(TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('no deja entrar a una cuenta sin el acceso a MR3 activado en MR2', async () => {
+    await expect(estrategia({ ...activo, accesoMr3: false }).validate(TOKEN)).rejects.toMatchObject({
+      response: { code: 'SIN_ACCESO_MR3' },
+    });
   });
 
   it('exige el cambio de contraseña pendiente en MR2', async () => {

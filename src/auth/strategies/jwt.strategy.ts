@@ -45,6 +45,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     /**
+     * A role that may come in is not enough: each account is let in by a SUPER_USER in MR2
+     * (Usuarios → MR3). Read here on every request, like isActive, so turning it off there cuts
+     * access at once, with the token still valid.
+     */
+    if (!usuario.accesoMr3) {
+      throw new ForbiddenException({
+        code: 'SIN_ACCESO_MR3',
+        message: 'Su cuenta no tiene acceso al plan de seguimiento. Pídale a un administrador de Más Rentable que se lo active.',
+      });
+    }
+
+    /**
      * MR2 forces a password change on first login, and that change happens in MR2. Until it is
      * done, nothing here works: otherwise a temporary password handed out by an admin would be
      * a full credential in this app while MR2 still treats it as provisional.

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
+import { Brackets, In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
 import { MR2 } from './mr2.constants';
 import { SesionEstado, UserRole } from './enums/mr2.enums';
 import { Mr2Direccionamiento, Mr2Empresa, Mr2Entidad, Mr2Sesion, Mr2SesionAccion, Mr2Usuario } from './entities/mr2.entities';
@@ -71,6 +71,34 @@ export class Mr2LecturaService {
     if (!ids.length) return new Map();
     const filas = await this.empresas.find({ where: { id: In([...new Set(ids)]) } });
     return new Map(filas.map((fila) => [fila.id, fila]));
+  }
+
+  /**
+   * Ids of the companies whose legal name, trade name or NIT contain `texto`, ignoring case.
+   * For the NIT, only digits count on both sides, so "900.123" finds "900123456-7".
+   *
+   * Capped at `limite`: a search that matches more companies than that is too broad to page
+   * through anyway, and the cap keeps the IN list MR3 builds from it bounded.
+   */
+  async empresasQueCoinciden(texto: string, limite = 2000): Promise<string[]> {
+    // LIKE's own wildcards in what the user typed are literal text, not patterns.
+    const patron = `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const digitos = texto.replace(/\D/g, '');
+    const filas = await this.empresas
+      .createQueryBuilder('e')
+      .select('e.id', 'id')
+      .where(
+        new Brackets((o) => {
+          o.where('e.razonSocial ILIKE :patron', { patron })
+            .orWhere('e.nombreComercial ILIKE :patron', { patron })
+            .orWhere('e.nit ILIKE :patron', { patron });
+          // Three digits at least: fewer would match nearly every NIT.
+          if (digitos.length >= 3) o.orWhere(`regexp_replace(e.nit, '\\D', '', 'g') LIKE :digitos`, { digitos: `%${digitos}%` });
+        }),
+      )
+      .limit(limite)
+      .getRawMany<{ id: string }>();
+    return filas.map((fila) => fila.id);
   }
 
   async sesionesPorId(ids: string[]): Promise<Map<string, Mr2Sesion>> {

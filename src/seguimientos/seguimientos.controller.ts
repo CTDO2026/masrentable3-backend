@@ -28,6 +28,13 @@ export class SeguimientosController {
     return createResponse({ success: true, message: `${total} seguimiento(s)`, data, meta: { total, offset: desde, limit: cuantos } });
   }
 
+  // Before ':id', which would otherwise take 'entidades' as an id.
+  @Get('entidades')
+  @ApiOperation({ summary: 'Entidades with follow-ups visible to this account, for the list filter' })
+  async entidades(@CurrentUser() actor: JwtPayload) {
+    return createResponse({ success: true, message: 'Entidades', data: await this.seguimientos.entidades(actor) });
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'One follow-up: acta summary, actions agreed in MR2, and its group sessions' })
   async detalle(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {

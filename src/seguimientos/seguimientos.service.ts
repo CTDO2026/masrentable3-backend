@@ -32,9 +32,29 @@ export class SeguimientosService {
 
   async listar(
     actor: JwtPayload,
-    { offset = 0, limit = 50, pendientes = false }: { offset?: number; limit?: number; pendientes?: boolean },
+    {
+      offset = 0,
+      limit = 50,
+      pendientes = false,
+      q,
+      estado,
+      entidadId,
+    }: { offset?: number; limit?: number; pendientes?: boolean; q?: string; estado?: SeguimientoEstado; entidadId?: string },
   ) {
     let consulta = conAlcance(this.repo.createQueryBuilder('s'), actor);
+    if (estado) consulta = consulta.andWhere('s.estado = :estado', { estado });
+    // On top of the scope, never instead of it: an entidad-bound account asking for another
+    // entidad gets an empty page, not that entidad's companies.
+    if (entidadId) consulta = consulta.andWhere('s.entidad_id = :entidadFiltro', { entidadFiltro: entidadId });
+    /**
+     * The company's names and NIT are MR2's, read live, so the search runs there and comes back
+     * as company ids. No match means an empty page without asking MR3's database at all.
+     */
+    if (q) {
+      const empresas = await this.mr2.empresasQueCoinciden(q);
+      if (!empresas.length) return { data: [], total: 0, offset, limit };
+      consulta = consulta.andWhere('s.empresa_id IN (:...empresas)', { empresas });
+    }
     if (pendientes) {
       consulta = consulta
         .andWhere('s.estado = :activo', { activo: SeguimientoEstado.ACTIVO })
@@ -45,6 +65,21 @@ export class SeguimientosService {
     }
     const [filas, total] = await consulta.orderBy('s.iniciadoAt', 'DESC').offset(offset).limit(Math.min(limit, 200)).getManyAndCount();
     return { data: await this.componer(filas), total, offset, limit };
+  }
+
+  /**
+   * The entidades that have follow-ups this account can see, by name. What the list's entidad
+   * filter offers: an entidad with no follow-ups would only ever give an empty page.
+   */
+  async entidades(actor: JwtPayload): Promise<Array<{ id: string; nombre: string }>> {
+    const filas = await conAlcance(this.repo.createQueryBuilder('s'), actor)
+      .select('s.entidad_id', 'id')
+      .distinct(true)
+      .getRawMany<{ id: string }>();
+    const porId = await this.mr2.entidadesPorId(filas.map((fila) => fila.id));
+    return [...porId.values()]
+      .map((entidad) => ({ id: entidad.id, nombre: entidad.nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }
 
   async detalle(actor: JwtPayload, id: string) {

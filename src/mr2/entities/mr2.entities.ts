@@ -41,6 +41,10 @@ export class Mr2Usuario {
 
   @Column()
   mustChangePassword: boolean;
+
+  /** Whether a SUPER_USER let this account into MasRentable3 (MR2 migration 050). Off by default. */
+  @Column()
+  accesoMr3: boolean;
 }
 
 /** MR2 `entidades`: the operator organisations. */
