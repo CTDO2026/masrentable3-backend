@@ -7,6 +7,7 @@ import { MR2_ENTITIES } from './entities/mr2.entities';
 import { Mr2LecturaService } from './mr2-lectura.service';
 import { Mr2ApiClient } from './mr2-api.client';
 import { Mr2SchemaCheck } from './mr2-schema.check';
+import { SincronizacionMr2Service } from './sincronizacion-mr2.service';
 
 /**
  * Everything MasRentable3 knows about MasRentable2: a read-only connection to its database,
@@ -47,7 +48,7 @@ import { Mr2SchemaCheck } from './mr2-schema.check';
     }),
     TypeOrmModule.forFeature(MR2_ENTITIES, MR2),
   ],
-  providers: [Mr2LecturaService, Mr2ApiClient, Mr2SchemaCheck],
-  exports: [Mr2LecturaService, Mr2ApiClient, TypeOrmModule],
+  providers: [Mr2LecturaService, Mr2ApiClient, Mr2SchemaCheck, SincronizacionMr2Service],
+  exports: [Mr2LecturaService, Mr2ApiClient, SincronizacionMr2Service, TypeOrmModule],
 })
 export class Mr2Module {}

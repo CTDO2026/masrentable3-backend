@@ -25,6 +25,39 @@ export interface OpcionesMr2 {
   timeout?: number;
 }
 
+/** One follow-up as MR2's mirror stores it: its state and every seat, whole. */
+export interface SnapshotSeguimiento {
+  id: string;
+  sesionId: string;
+  estado: 'ACTIVO' | 'FINALIZADO' | 'CANCELADO';
+  iniciadoAt: string;
+  /** When the third attended session was recorded. Null unless FINALIZADO. */
+  finalizadoAt: string | null;
+  /** When this snapshot was built. MR2 ignores one older than what it already has. */
+  version: string;
+  asistidas: number;
+  asignadas: number;
+  noAsistidas: number;
+  reprogramadas: number;
+  participaciones: Array<{
+    id: string;
+    sesionGrupalId: string;
+    titulo: string;
+    inicioAt: string;
+    finAt: string;
+    modalidad: 'VIRTUAL' | 'PRESENCIAL';
+    estado: 'ASIGNADA' | 'ASISTIO' | 'NO_ASISTIO' | 'REPROGRAMADA' | 'CANCELADA';
+    asistenciaOrigen: 'ENLACE' | 'MANUAL' | 'CSV' | 'CIERRE' | null;
+    asistenciaAt: string | null;
+  }>;
+}
+
+export interface ResultadoSincronizacion {
+  id: string;
+  /** DESCARTADO_VIEJO: MR2 already had a newer snapshot. SESION_DESCONOCIDA: MR2 has no such acta. */
+  resultado: 'APLICADO' | 'DESCARTADO_VIEJO' | 'SESION_DESCONOCIDA';
+}
+
 /**
  * MasRentable2's API, server to server. This is the only way MasRentable3 writes to MR2.
  *
@@ -48,6 +81,18 @@ export class Mr2ApiClient {
   /** Proves the secret works. Used by /health/ready. */
   verificar(): Promise<{ cuenta: { id: string; nombre: string; rol: string } | null }> {
     return this.solicitar('GET', '/servicio-mr3/verificar', { timeout: 3000 });
+  }
+
+  /**
+   * Sends full follow-up snapshots to MR2's mirror. A system write: no acting user, which MR2
+   * allows on this one route. MR2 answers per item, so one bad snapshot does not fail the rest.
+   */
+  async sincronizarSeguimientos(seguimientos: SnapshotSeguimiento[]): Promise<ResultadoSincronizacion[]> {
+    const data = await this.solicitar<{ resultados: ResultadoSincronizacion[] }>('PUT', '/servicio-mr3/seguimientos', {
+      body: { seguimientos },
+      timeout: 30_000,
+    });
+    return data?.resultados ?? [];
   }
 
   async solicitar<T>(metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', ruta: string, opciones: OpcionesMr2 = {}): Promise<T> {

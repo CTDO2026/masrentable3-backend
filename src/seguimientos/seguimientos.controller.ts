@@ -8,6 +8,7 @@ import { SeguimientosFiltroDto } from './dto/seguimientos-filtro.dto';
 import { ROLES_MR3, UserRole } from 'src/mr2/enums/mr2.enums';
 import { SeguimientosService } from './seguimientos.service';
 import { SeguimientosIntakeService } from './seguimientos-intake.service';
+import { SincronizacionMr2Service } from 'src/mr2/sincronizacion-mr2.service';
 
 @ApiTags('seguimientos')
 @ApiBearerAuth('bearer')
@@ -17,6 +18,7 @@ export class SeguimientosController {
   constructor(
     private readonly seguimientos: SeguimientosService,
     private readonly intake: SeguimientosIntakeService,
+    private readonly sincronizacion: SincronizacionMr2Service,
   ) {}
 
   @Get()
@@ -40,5 +42,18 @@ export class SeguimientosController {
   async ejecutarIntake() {
     const nuevos = await this.intake.ejecutar();
     return createResponse({ success: true, message: `${nuevos} seguimiento(s) nuevo(s)`, data: { nuevos } });
+  }
+
+  /**
+   * Sends every follow-up to MR2 again. MR2's copy is normally kept current on its own; this is
+   * for rebuilding it, e.g. after restoring MR2's database.
+   */
+  @Post('sincronizar-mr2')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.SUPER_USER)
+  @ApiOperation({ summary: 'Queue every follow-up to be sent to MR2 again' })
+  async sincronizarMr2() {
+    const encolados = await this.sincronizacion.encolarTodos();
+    return createResponse({ success: true, message: `${encolados} seguimiento(s) en cola para MR2`, data: { encolados } });
   }
 }

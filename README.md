@@ -33,6 +33,14 @@ and holds no MasRentable3 URL or credential.
 - **Writes to MR2** need the acting user: pass `actuadoPor: user.sub` to `Mr2ApiClient`. MR2
   then applies that person's role and entidad scope and audits under their id. Add the route on
   MR2's `ServicioMr3Controller` first.
+- **Follow-up progress goes back to MR2** for its dashboard and its "Base del hito con
+  seguimiento" report. Database triggers (migration 005) mark a follow-up in
+  `sincronizaciones_mr2` whenever it, one of its seats, or the date or title of a session it
+  sits in changes. `SincronizacionMr2Service` sends a full snapshot every 15 s to MR2's
+  `PUT /servicio-mr3/seguimientos`, the one MR2 write with no acting user. It retries with
+  backoff and never gives up, so MR2's copy converges. `POST /api/v1/seguimientos/sincronizar-mr2`
+  (SUPER_USER) queues every follow-up again. Deploy MR2's side first; until then the pushes
+  just retry.
 
 ## Getting started
 

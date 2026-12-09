@@ -33,6 +33,20 @@ describe('Mr2ApiClient', () => {
     await expect(cliente().verificar()).rejects.toMatchObject({ status: 401, code: 'SERVICIO_NO_AUTORIZADO' });
   });
 
+  it('sincronizarSeguimientos manda el lote por PUT, sin cuenta que actúa, y devuelve los resultados', async () => {
+    const resultados = [{ id: 'a', resultado: 'APLICADO' }];
+    const fetchMock = jest.fn().mockResolvedValue(new Response(JSON.stringify({ success: true, data: { resultados } }), { status: 200 }));
+    global.fetch = fetchMock;
+
+    await expect(cliente().sincronizarSeguimientos([])).resolves.toEqual(resultados);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://mr2.test/api/v1/servicio-mr3/seguimientos');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ seguimientos: [] });
+    expect(init.headers).not.toHaveProperty('x-actuado-por');
+  });
+
   it('un MR2 caído es status 0, no una excepción cruda', async () => {
     global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
     const error = await cliente()
