@@ -117,9 +117,12 @@ export class Mr2Sesion {
   @Column({ type: 'varchar' })
   estado: SesionEstado;
 
-  /** The door into MasRentable3 (MR2 migration 1735689600047). */
-  @Column()
-  planSeguimiento: boolean;
+  /**
+   * The acta's direccionamientos: ids from MR2's `direccionamientos` catalog, up to three.
+   * The one named by MR2_DIRECCIONAMIENTO_SEGUIMIENTO_ID is the door into MasRentable3.
+   */
+  @Column({ type: 'jsonb' })
+  direccionamientos: string[];
 
   @Column({ type: 'timestamptz', nullable: true })
   firmadoAt: Date | null;
@@ -157,4 +160,17 @@ export class Mr2SesionAccion {
   plazoDias: number | null;
 }
 
-export const MR2_ENTITIES = [Mr2Usuario, Mr2Entidad, Mr2Empresa, Mr2Sesion, Mr2SesionAccion];
+/** MR2 `direccionamientos`: where the consultant sends the company after the session. Seeded by DB. */
+@Entity('direccionamientos')
+export class Mr2Direccionamiento {
+  @PrimaryColumn('uuid')
+  id: string;
+
+  @Column()
+  nombre: string;
+
+  @Column()
+  isActive: boolean;
+}
+
+export const MR2_ENTITIES = [Mr2Usuario, Mr2Entidad, Mr2Empresa, Mr2Sesion, Mr2SesionAccion, Mr2Direccionamiento];

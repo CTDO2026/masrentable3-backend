@@ -7,7 +7,9 @@ import { Mr2Sesion } from 'src/mr2/entities/mr2.entities';
 import { SesionEstado } from 'src/mr2/enums/mr2.enums';
 import { Seguimiento } from './entities/seguimiento.entity';
 import { IntakeCursor } from './entities/intake-cursor.entity';
-import { SOLAPE_MS, SeguimientosIntakeService, aSeguimientos } from './seguimientos-intake.service';
+import { SOLAPE_MS, SeguimientosIntakeService, aSeguimientos, nombreDelCursor } from './seguimientos-intake.service';
+
+const PLAN = '11111111-1111-4111-8111-111111111111';
 
 function sesion(id: string, firmadoAt: string | null): Mr2Sesion {
   return {
@@ -16,7 +18,7 @@ function sesion(id: string, firmadoAt: string | null): Mr2Sesion {
     entidadId: 'ent',
     profesionalId: 'pro',
     estado: SesionEstado.FIRMADA,
-    planSeguimiento: true,
+    direccionamientos: [PLAN],
     firmadoAt: firmadoAt ? new Date(firmadoAt) : null,
     actaResumen: null,
     actaRecomendacion: null,
@@ -37,8 +39,10 @@ describe('aSeguimientos', () => {
 });
 
 describe('SeguimientosIntakeService.ejecutar', () => {
-  function montar(cursor: Date | null, paginas: Mr2Sesion[][], insertadas: number) {
-    const mr2 = { firmadasConPlanDesde: jest.fn() } as unknown as Mr2LecturaService & { firmadasConPlanDesde: jest.Mock };
+  function montar(cursor: Date | null, paginas: Mr2Sesion[][], insertadas: number, direccionamiento: string | null = PLAN) {
+    const mr2 = { firmadasConPlanDesde: jest.fn(), direccionamientoDelPlan: direccionamiento } as unknown as Mr2LecturaService & {
+      firmadasConPlanDesde: jest.Mock;
+    };
     paginas.forEach((pagina) => mr2.firmadasConPlanDesde.mockResolvedValueOnce(pagina));
     mr2.firmadasConPlanDesde.mockResolvedValue([]);
 
@@ -52,7 +56,7 @@ describe('SeguimientosIntakeService.ejecutar', () => {
     };
     const seguimientos = { createQueryBuilder: jest.fn().mockReturnValue(qb) } as unknown as Repository<Seguimiento>;
     const cursores = {
-      findOne: jest.fn().mockResolvedValue(cursor ? { nombre: 'sesiones-con-plan', valor: cursor } : null),
+      findOne: jest.fn().mockResolvedValue(cursor ? { nombre: nombreDelCursor(PLAN), valor: cursor } : null),
       query: jest.fn().mockResolvedValue(undefined),
     } as unknown as Repository<IntakeCursor> & { query: jest.Mock };
 
@@ -90,7 +94,13 @@ describe('SeguimientosIntakeService.ejecutar', () => {
     await servicio.ejecutar();
     const [sql, params] = cursores.query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('GREATEST');
-    expect(params).toEqual(['sesiones-con-plan', new Date('2026-12-01T11:00:00Z')]);
+    expect(params).toEqual([`direccionamiento:${PLAN}`, new Date('2026-12-01T11:00:00Z')]);
+  });
+
+  it('sin direccionamiento configurado no lee MR2', async () => {
+    const { servicio, mr2 } = montar(null, [], 0, null);
+    await expect(servicio.ejecutar()).resolves.toBe(0);
+    expect(mr2.firmadasConPlanDesde).not.toHaveBeenCalled();
   });
 
   it('sin nada nuevo no toca el cursor', async () => {

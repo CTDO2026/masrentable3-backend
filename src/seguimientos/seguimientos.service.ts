@@ -2,8 +2,9 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { JwtPayload } from '@auth/interfaces/jwt-payload.interface';
+import { normalizarEmail } from '@common/utils/texto.util';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
-import { SesionEstado, isGlobalRole } from 'src/mr2/enums/mr2.enums';
+import { isGlobalRole } from 'src/mr2/enums/mr2.enums';
 import { PlanSeguimientoService } from 'src/sesiones-grupales/plan-seguimiento.service';
 import { Participacion, SESIONES_DEL_PLAN } from 'src/sesiones-grupales/entities/participacion.entity';
 import { SesionGrupal } from 'src/sesiones-grupales/entities/sesion-grupal.entity';
@@ -134,7 +135,7 @@ export class SeguimientosService {
         estado: fila.estado,
         iniciadoAt: fila.iniciadoAt,
         sesionId: fila.sesionId,
-        sesionVigente: sesion?.estado === SesionEstado.FIRMADA && sesion.planSeguimiento,
+        sesionVigente: this.mr2.tienePlan(sesion),
         progreso: { ...avance, porAsignar: Math.max(0, SESIONES_DEL_PLAN - avance.asistidas - avance.asignadas), total: SESIONES_DEL_PLAN },
         empresa: empresa
           ? {
@@ -145,6 +146,11 @@ export class SeguimientosService {
               municipio: empresa.municipio,
               sector: empresa.sector,
               retirada: empresa.retirada,
+              // Without an email the company gets no invitations and can neither confirm
+              // through the attendance link nor be matched in a Zoom CSV: staff marks it by
+              // hand. The UI flags it from this.
+              email: normalizarEmail(empresa.email),
+              telefono: empresa.telefono,
             }
           : null,
         entidad: entidades.get(fila.entidadId)?.nombre ?? null,

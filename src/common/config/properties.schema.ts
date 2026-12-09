@@ -28,6 +28,15 @@ export const PropertiesValidationSchema = Joi.object({
   MR2_SERVICE_SECRET: Joi.string().min(32).required(),
   JWT_PUBLIC_KEY: Joi.string().required(),
 
+  /**
+   * The MR2 direccionamiento that sends a company to MasRentable3: a signed acta that lists it
+   * becomes a follow-up here. Catalog rows are created by DB, so the id is configured, not
+   * hard-coded. Required in prod; elsewhere, unset means the intake stays off.
+   */
+  MR2_DIRECCIONAMIENTO_SEGUIMIENTO_ID: Joi.string()
+    .guid()
+    .when('ENVIRONMENT', { is: 'prod', then: Joi.required(), otherwise: Joi.optional() }),
+
   INTAKE_INTERVALO_SEGUNDOS: Joi.number().integer().min(10).optional(),
 
   REDIS_URL: Joi.string().required(),

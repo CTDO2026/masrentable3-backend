@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThanOrEqual, Repository } from 'typeorm';
+import { In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
 import { MR2 } from './mr2.constants';
 import { SesionEstado, UserRole } from './enums/mr2.enums';
-import { Mr2Empresa, Mr2Entidad, Mr2Sesion, Mr2SesionAccion, Mr2Usuario } from './entities/mr2.entities';
+import { Mr2Direccionamiento, Mr2Empresa, Mr2Entidad, Mr2Sesion, Mr2SesionAccion, Mr2Usuario } from './entities/mr2.entities';
 
 /**
  * Every read MasRentable3 makes from MasRentable2's database goes through here.
@@ -19,7 +20,31 @@ export class Mr2LecturaService {
     @InjectRepository(Mr2Empresa, MR2) private readonly empresas: Repository<Mr2Empresa>,
     @InjectRepository(Mr2Sesion, MR2) private readonly sesiones: Repository<Mr2Sesion>,
     @InjectRepository(Mr2SesionAccion, MR2) private readonly acciones: Repository<Mr2SesionAccion>,
-  ) {}
+    @InjectRepository(Mr2Direccionamiento, MR2) private readonly direccionamientos: Repository<Mr2Direccionamiento>,
+    config: ConfigService,
+  ) {
+    this.direccionamientoDelPlan = config.get<string | null>('mr2_direccionamiento_seguimiento_id') ?? null;
+  }
+
+  /**
+   * The MR2 direccionamiento that means "follow-up plan" (MR2_DIRECCIONAMIENTO_SEGUIMIENTO_ID).
+   * Null when unset, outside prod: then no acta qualifies.
+   */
+  readonly direccionamientoDelPlan: string | null;
+
+  /** Whether this acta sends its company to MasRentable3: signed, and directed to the plan. */
+  tienePlan(sesion: Mr2Sesion | undefined): boolean {
+    return (
+      !!sesion &&
+      !!this.direccionamientoDelPlan &&
+      sesion.estado === SesionEstado.FIRMADA &&
+      (sesion.direccionamientos ?? []).includes(this.direccionamientoDelPlan)
+    );
+  }
+
+  direccionamiento(id: string): Promise<Mr2Direccionamiento | null> {
+    return this.direccionamientos.findOne({ where: { id } });
+  }
 
   usuario(id: string): Promise<Mr2Usuario | null> {
     return this.usuarios.findOne({ where: { id } });
@@ -59,15 +84,26 @@ export class Mr2LecturaService {
   }
 
   /**
-   * Signed actas whose company chose the follow-up plan, signed at or after `desde`, oldest
-   * first. Served by MR2's partial index `idx_sesiones_plan_seguimiento_firmadas`.
+   * Signed actas directed to the follow-up plan's direccionamiento, signed at or after
+   * `desde`, oldest first. Empty when no direccionamiento is configured.
+   *
+   * `direccionamientos @> '["<id>"]'` is jsonb containment. MR2 has no index on that column;
+   * at MR2's size (thousands of actas) the scan costs milliseconds once a minute. If it grows
+   * far beyond that, a GIN index on `sesiones.direccionamientos` in MR2 serves this as is.
    *
    * `id` breaks ties so that paging by `firmadoAt` stays deterministic when two actas share a
    * timestamp.
    */
-  firmadasConPlanDesde(desde: Date, limite: number): Promise<Mr2Sesion[]> {
+  async firmadasConPlanDesde(desde: Date, limite: number): Promise<Mr2Sesion[]> {
+    if (!this.direccionamientoDelPlan) return [];
     return this.sesiones.find({
-      where: { planSeguimiento: true, estado: SesionEstado.FIRMADA, firmadoAt: MoreThanOrEqual(desde) },
+      where: {
+        estado: SesionEstado.FIRMADA,
+        firmadoAt: MoreThanOrEqual(desde),
+        direccionamientos: Raw((columna) => `${columna} @> :plan::jsonb`, {
+          plan: JSON.stringify([this.direccionamientoDelPlan]),
+        }),
+      },
       order: { firmadoAt: 'ASC', id: 'ASC' },
       take: limite,
     });

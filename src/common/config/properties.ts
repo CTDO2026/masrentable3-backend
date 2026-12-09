@@ -37,6 +37,8 @@ export const Properties = () => ({
    */
   jwt_public_key: process.env.JWT_PUBLIC_KEY,
 
+  /** The MR2 direccionamiento whose signed actas become follow-ups here. */
+  mr2_direccionamiento_seguimiento_id: process.env.MR2_DIRECCIONAMIENTO_SEGUIMIENTO_ID || null,
   /** How often the intake looks for newly signed actas with a follow-up plan. */
   intake_intervalo_segundos: Number.parseInt(process.env.INTAKE_INTERVALO_SEGUNDOS ?? '', 10) || 60,
 
