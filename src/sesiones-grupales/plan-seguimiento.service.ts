@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { EntityManager, In } from 'typeorm';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
 import { Mr2Empresa } from 'src/mr2/entities/mr2.entities';
+import { UserRole } from 'src/mr2/enums/mr2.enums';
 import { CorreosService } from 'src/correos/correos.service';
 import { DatosSesion } from '@common/services/email.plantillas';
 import { normalizarEmail } from '@common/utils/texto.util';
@@ -50,6 +51,8 @@ export function datosSesion(sesion: SesionGrupal, empresa: string): DatosSesion 
  */
 @Injectable()
 export class PlanSeguimientoService {
+  private readonly logger = new Logger(PlanSeguimientoService.name);
+
   constructor(
     private readonly mr2: Mr2LecturaService,
     private readonly correos: CorreosService,
@@ -192,6 +195,36 @@ export class PlanSeguimientoService {
         referencia: `asistencia:${aviso.participacionId}`,
       }),
     );
+  }
+
+  /**
+   * Tells the consultant who runs the session which companies they were just given: one email
+   * per action, however many companies. Other roles that run a session schedule it themselves.
+   *
+   * In a savepoint, and never throws: a failure here must not undo the seats.
+   */
+  async avisarResponsable(manager: EntityManager, sesion: SesionGrupal, avisos: Aviso[]): Promise<void> {
+    if (!avisos.length || sesion.finAt <= new Date()) return;
+    try {
+      const responsable = await this.mr2.usuario(sesion.responsableId);
+      const email = normalizarEmail(responsable?.email);
+      if (!email || !responsable?.isActive || responsable.role !== UserRole.PROFESIONAL_ENTIDAD) return;
+
+      const empresas = await this.mr2.empresasPorId(avisos.map((aviso) => aviso.empresaId));
+      const nombres = avisos.map(({ empresaId }) => {
+        const empresa = empresas.get(empresaId);
+        return empresa?.razonSocial || empresa?.nombreComercial || 'Empresa sin nombre';
+      });
+      await manager.transaction((punto) =>
+        this.correos.encolar(punto, {
+          destinatario: email,
+          plantilla: 'sesion-empresas-asignadas',
+          datos: { ...datosSesion(sesion, nombres.join(', ')), sesion: sesion.titulo },
+        }),
+      );
+    } catch (error) {
+      this.logger.error(`Could not queue the email to the consultant running session ${sesion.id}: ${String(error)}`);
+    }
   }
 
   private async porEmpresa<A extends Aviso>(avisos: A[], enviar: (aviso: A, nombre: string, email: string) => Promise<unknown>) {

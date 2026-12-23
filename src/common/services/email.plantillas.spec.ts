@@ -13,6 +13,11 @@ describe('email templates', () => {
     expect(html).toContain('href="https://zoom.us/j/1?a=1&amp;b=&quot;x&quot;"');
   });
 
+  it('names the companies to the consultant, escaped', () => {
+    const html = PLANTILLAS['sesion-empresas-asignadas']({ sesion: 'S', fecha: 'hoy', empresa: 'A & B, C' });
+    expect(html).toContain('A &amp; B, C');
+  });
+
   it('says when the third attended session completes the plan', () => {
     expect(PLANTILLAS['asistencia-confirmada']({ empresa: 'X', fecha: 'hoy', asistidas: 3 })).toContain('completó las tres sesiones');
     expect(PLANTILLAS['asistencia-confirmada']({ empresa: 'X', fecha: 'hoy', asistidas: 1 })).toContain('Lleva 1 de 3');

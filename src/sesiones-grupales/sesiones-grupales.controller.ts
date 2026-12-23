@@ -21,9 +21,12 @@ import { EnlacesAsistenciaService } from './enlaces-asistencia.service';
 /** Who may change sessions and seats. ADMIN_CCC reads everything and writes nothing, as in MR2. */
 const ESCRITURA = [UserRole.SUPER_USER, UserRole.ADMIN_CTDO];
 
+/** Who may look at the calendar. The service limits the consultant to their entidad and the sessions they run. */
+const CALENDARIO = [...GLOBAL_ROLES, UserRole.PROFESIONAL_ENTIDAD];
+
 /**
- * The follow-up plan's group sessions. Run program-wide, so only the three global roles see
- * them; an entidad's own staff follow their companies' progress through /seguimientos.
+ * The follow-up plan's group sessions. Run program-wide, so everything is for the three global
+ * roles except the calendar and a session's detail, which consultants also read, scoped.
  */
 @ApiTags('sesiones grupales')
 @ApiBearerAuth('bearer')
@@ -36,9 +39,10 @@ export class SesionesGrupalesController {
   ) {}
 
   @Get('sesiones-grupales')
-  @ApiOperation({ summary: 'Sessions starting within a range (the calendar)' })
-  async listar(@Query() { desde, hasta }: RangoSesionesDto) {
-    const data = await this.sesiones.listar(desde, hasta);
+  @Roles(...CALENDARIO)
+  @ApiOperation({ summary: 'Sessions starting within a range and visible to this account (the calendar)' })
+  async listar(@Query() { desde, hasta }: RangoSesionesDto, @CurrentUser() actor: JwtPayload) {
+    const data = await this.sesiones.listar(desde, hasta, actor);
     return createResponse({ success: true, message: `${data.length} sesión(es)`, data });
   }
 
@@ -49,9 +53,10 @@ export class SesionesGrupalesController {
   }
 
   @Get('sesiones-grupales/:id')
+  @Roles(...CALENDARIO)
   @ApiOperation({ summary: 'One session with its companies, attendance and link' })
-  async detalle(@Param('id', ParseUUIDPipe) id: string) {
-    return createResponse({ success: true, message: 'Sesión', data: await this.sesiones.detalle(id) });
+  async detalle(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
+    return createResponse({ success: true, message: 'Sesión', data: await this.sesiones.detalle(id, actor) });
   }
 
   @Get('sesiones-grupales/:id/candidatas')

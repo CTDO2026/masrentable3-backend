@@ -47,6 +47,8 @@ function montar({ cupo = null as number | null, vivasEnSesion = [] as Array<Part
     progreso: jest.fn().mockResolvedValue(new Map([['lleno', { asistidas: 2, asignadas: 1 }]])),
     invitar: jest.fn(),
     avisarReprogramacion: jest.fn(),
+    avisarResponsable: jest.fn(),
+    avisarActualizacion: jest.fn(),
   };
   const servicio = new SesionesGrupalesService(db as never, {} as never, plan as never, {} as never);
   return { servicio, plan, guardadas, orden, manager, sesion };
@@ -67,6 +69,9 @@ describe('SesionesGrupalesService.asignar', () => {
       fantasma: 'NO_EXISTE',
     });
     expect(plan.invitar).toHaveBeenCalledTimes(1);
+    expect(plan.avisarResponsable).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'ses-1' }), [
+      { participacionId: 'p-1', empresaId: 'e-a' },
+    ]);
   });
 
   it('stops at the session cupo, counting who is already in', async () => {
@@ -81,6 +86,25 @@ describe('SesionesGrupalesService.asignar', () => {
     const { servicio, sesion } = montar();
     sesion.estado = SesionGrupalEstado.CERRADA;
     await expect(servicio.asignar('ses-1', ['activo'], ACTOR)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('SesionesGrupalesService.actualizar', () => {
+  it('tells a new responsable about the companies already in, and nobody when it did not change', async () => {
+    const { servicio, plan, sesion } = montar({
+      vivasEnSesion: [{ id: 'x', seguimientoId: 'activo', estado: ParticipacionEstado.ASIGNADA }],
+    });
+    Object.assign(sesion, { modalidad: 'PRESENCIAL', lugar: 'Sala 1', enlaceVirtual: null, responsableId: 'u-1' });
+    Object.assign(servicio, { mr2: { usuario: jest.fn().mockResolvedValue({ isActive: true, role: 'PROFESIONAL_ENTIDAD' }) } });
+
+    await servicio.actualizar('ses-1', { responsableId: 'u-1' });
+    expect(plan.avisarResponsable).not.toHaveBeenCalled();
+
+    await servicio.actualizar('ses-1', { responsableId: 'u-2' });
+    expect(plan.avisarResponsable).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ responsableId: 'u-2' }), [
+      { participacionId: 'x', empresaId: 'e-a' },
+    ]);
+    expect(plan.avisarActualizacion).not.toHaveBeenCalled();
   });
 });
 
@@ -112,6 +136,7 @@ describe('SesionesGrupalesService.reprogramar', () => {
     expect(orden).toEqual([ParticipacionEstado.REPROGRAMADA, 'NUEVA']);
     expect(guardadas[1]).toEqual(expect.objectContaining({ sesionGrupalId: 'ses-2', reprogramadaDe: 'p-viejo' }));
     expect(plan.avisarReprogramacion).toHaveBeenCalled();
+    expect(plan.avisarResponsable).toHaveBeenCalledWith(expect.anything(), destino, [{ participacionId: 'p-2', empresaId: 'e-a' }]);
   });
 
   it('will not move a seat that already has attendance', async () => {

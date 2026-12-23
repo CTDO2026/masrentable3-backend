@@ -153,6 +153,18 @@ export const PLANTILLAS = {
         parrafo('No pierde la sesión: le asignaremos otra fecha y le escribiremos con los detalles.'),
     ),
 
+  /** To the consultant who runs the session, not to a company: `empresa` names every one assigned. */
+  'sesion-empresas-asignadas': (datos: DatosSesion & { sesion: string }) =>
+    envoltura(
+      `Empresas asignadas en su sesión del ${e(datos.fecha)}`,
+      titulo('Le asignaron empresas en una sesión') +
+        parrafo(
+          `Usted dirige la sesión <strong>${e(datos.sesion)}</strong>. Empresas inscritas ahora: <strong>${e(datos.empresa)}</strong>.`,
+        ) +
+        ficha(datos) +
+        unirse(datos),
+    ),
+
   'asistencia-confirmada': (datos: { empresa: string; fecha: string; asistidas: number }) =>
     envoltura(
       `Registramos su asistencia del ${e(datos.fecha)}`,
@@ -174,5 +186,6 @@ export const ASUNTOS: { [N in NombrePlantilla]: (datos: Parameters<(typeof PLANT
   'sesion-reprogramada': (d) => `Su sesión cambió al ${d.fecha}`,
   'sesion-actualizada': (d) => `Cambios en su sesión del ${d.fecha}`,
   'sesion-cancelada': (d) => `Se canceló la sesión del ${d.fecha}`,
+  'sesion-empresas-asignadas': (d) => `Empresas asignadas en su sesión del ${d.fecha}`,
   'asistencia-confirmada': (d) => `Asistencia registrada: sesión del ${d.fecha}`,
 };

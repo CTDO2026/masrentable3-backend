@@ -1,10 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, SelectQueryBuilder } from 'typeorm';
+import { entidadDelAlcance } from '@auth/alcance';
 import { JwtPayload } from '@auth/interfaces/jwt-payload.interface';
 import { normalizarEmail } from '@common/utils/texto.util';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
-import { isGlobalRole } from 'src/mr2/enums/mr2.enums';
 import { PlanSeguimientoService } from 'src/sesiones-grupales/plan-seguimiento.service';
 import { Participacion, SESIONES_DEL_PLAN } from 'src/sesiones-grupales/entities/participacion.entity';
 import { SesionGrupal } from 'src/sesiones-grupales/entities/sesion-grupal.entity';
@@ -12,13 +12,11 @@ import { Seguimiento, SeguimientoEstado } from './entities/seguimiento.entity';
 
 /**
  * Who sees which follow-ups follows MR2's rule: the three global roles see every entidad, and
- * an entidad-bound account sees only its own. The entidad comes from MR2's `users` row, which
- * JwtStrategy re-read on this very request.
+ * an entidad-bound account sees only its own.
  */
 function conAlcance(consulta: SelectQueryBuilder<Seguimiento>, actor: JwtPayload): SelectQueryBuilder<Seguimiento> {
-  if (isGlobalRole(actor.role)) return consulta;
-  if (!actor.entidadId) throw new ForbiddenException({ code: 'SIN_ENTIDAD', message: 'Su cuenta no está asociada a ninguna entidad' });
-  return consulta.andWhere('s.entidad_id = :entidad', { entidad: actor.entidadId });
+  const entidad = entidadDelAlcance(actor);
+  return entidad ? consulta.andWhere('s.entidad_id = :entidad', { entidad }) : consulta;
 }
 
 @Injectable()

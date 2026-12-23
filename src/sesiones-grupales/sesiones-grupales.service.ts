@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Between, DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, SelectQueryBuilder } from 'typeorm';
+import { entidadDelAlcance } from '@auth/alcance';
 import { JwtPayload } from '@auth/interfaces/jwt-payload.interface';
 import { normalizarEmail } from '@common/utils/texto.util';
 import { Mr2LecturaService } from 'src/mr2/mr2-lectura.service';
@@ -61,7 +62,9 @@ function fecha(iso: string): Date {
  * Group sessions and the seats companies hold in them.
  *
  * Reads are for the three global roles; writes for SUPER_USER and ADMIN_CTDO (the controller
- * enforces it). The program runs these sessions for every entidad at once.
+ * enforces it). The program runs these sessions for every entidad at once, so a consultant, who
+ * also reads the calendar, gets only the part of each session that is their entidad's, except
+ * in the sessions they run: there they see every company.
  */
 @Injectable()
 export class SesionesGrupalesService {
@@ -74,39 +77,53 @@ export class SesionesGrupalesService {
 
   // ── Reads ─────────────────────────────────────────────────────────────────────────────
 
-  async listar(desdeIso: string, hastaIso: string) {
+  async listar(desdeIso: string, hastaIso: string, actor: JwtPayload) {
+    const entidad = entidadDelAlcance(actor);
     const desde = fecha(desdeIso);
     const hasta = fecha(hastaIso);
     if (hasta <= desde || hasta.getTime() - desde.getTime() > RANGO_MAXIMO_DIAS * 86_400_000) {
       throw new BadRequestException({ code: 'RANGO_INVALIDO', message: `El rango debe ser de hasta ${RANGO_MAXIMO_DIAS} días.` });
     }
 
-    const sesiones = await this.db.manager.find(SesionGrupal, {
-      where: { inicioAt: Between(desde, hasta) },
-      order: { inicioAt: 'ASC' },
-    });
-    const conteos = await this.conteos(sesiones.map((s) => s.id));
+    const sesiones = await this.visibles(actor)
+      .andWhere('s.inicioAt BETWEEN :desde AND :hasta', { desde, hasta })
+      .orderBy('s.inicioAt', 'ASC')
+      .getMany();
+    const conteos = await this.conteos(
+      sesiones.map((s) => s.id),
+      entidad,
+      actor.sub,
+    );
     const responsables = await this.mr2.usuariosPorId(sesiones.map((s) => s.responsableId));
 
     return sesiones.map((sesion) => ({
       ...this.resumen(sesion),
+      cupo: entidad ? null : sesion.cupo,
       responsable: { id: sesion.responsableId, nombre: responsables.get(sesion.responsableId)?.name ?? null },
       ...(conteos.get(sesion.id) ?? { asignadas: 0, asistieron: 0, noAsistieron: 0 }),
     }));
   }
 
-  async detalle(id: string) {
-    const sesion = await this.db.manager.findOne(SesionGrupal, { where: { id } });
+  /**
+   * An entidad-bound account gets its own companies only, or every one if it runs the session.
+   * Either way the cupo, the attendance link and the addresses typed into it are left out.
+   */
+  async detalle(id: string, actor: JwtPayload) {
+    const entidad = entidadDelAlcance(actor);
+    const sesion = await this.visibles(actor).andWhere('s.id = :id', { id }).getOne();
     if (!sesion) throw noEncontrada();
 
-    const participaciones = await this.db.manager.find(Participacion, {
+    const soloEntidad = sesion.responsableId === actor.sub ? null : entidad;
+
+    const todas = await this.db.manager.find(Participacion, {
       where: { sesionGrupalId: id },
       order: { createdAt: 'ASC' },
     });
     const seguimientos = await this.db.manager.find(Seguimiento, {
-      where: { id: In([...new Set(participaciones.map((p) => p.seguimientoId))]) },
+      where: { id: In([...new Set(todas.map((p) => p.seguimientoId))]), ...(soloEntidad && { entidadId: soloEntidad }) },
     });
     const porId = new Map(seguimientos.map((s) => [s.id, s]));
+    const participaciones = soloEntidad ? todas.filter((p) => porId.has(p.seguimientoId)) : todas;
     const [empresas, entidades, responsables, progreso, enlace, registros] = await Promise.all([
       this.mr2.empresasPorId(seguimientos.map((s) => s.empresaId)),
       this.mr2.entidadesPorId(seguimientos.map((s) => s.entidadId)),
@@ -115,12 +132,13 @@ export class SesionesGrupalesService {
         this.db.manager,
         seguimientos.map((s) => s.id),
       ),
-      this.enlaces.vigente(id),
-      this.db.manager.find(RegistroAsistencia, { where: { sesionGrupalId: id }, order: { createdAt: 'ASC' } }),
+      entidad ? null : this.enlaces.vigente(id),
+      entidad ? [] : this.db.manager.find(RegistroAsistencia, { where: { sesionGrupalId: id }, order: { createdAt: 'ASC' } }),
     ]);
 
     return {
       ...this.resumen(sesion),
+      cupo: entidad ? null : sesion.cupo,
       motivoCancelacion: sesion.motivoCancelacion,
       cerradaAt: sesion.cerradaAt,
       responsable: { id: sesion.responsableId, nombre: responsables.get(sesion.responsableId)?.name ?? null },
@@ -297,9 +315,12 @@ export class SesionesGrupalesService {
       const cambioLugar =
         antes.modalidad !== sesion.modalidad || antes.enlaceVirtual !== sesion.enlaceVirtual || antes.lugar !== sesion.lugar;
       if (cambioHora) await this.enlaces.revocar(manager, id);
-      if (cambioHora || cambioLugar) {
+      const cambioResponsable = antes.responsableId !== sesion.responsableId;
+      if (cambioHora || cambioLugar || cambioResponsable) {
         const pendientes = vivas.filter((p) => p.estado === ParticipacionEstado.ASIGNADA);
-        await this.plan.avisarActualizacion(manager, sesion, await this.avisos(manager, pendientes));
+        const avisos = await this.avisos(manager, pendientes);
+        if (cambioHora || cambioLugar) await this.plan.avisarActualizacion(manager, sesion, avisos);
+        if (cambioResponsable) await this.plan.avisarResponsable(manager, sesion, avisos);
       }
       return this.resumen(sesion);
     });
@@ -401,7 +422,9 @@ export class SesionesGrupalesService {
           resultados.push({ seguimientoId, resultado, participacionId: participacion.id });
         }
 
-        await this.plan.invitar(manager, sesion, await this.avisos(manager, nuevas));
+        const avisos = await this.avisos(manager, nuevas);
+        await this.plan.invitar(manager, sesion, avisos);
+        await this.plan.avisarResponsable(manager, sesion, avisos);
         return { asignadas: nuevas.length, resultados };
       }),
     );
@@ -460,7 +483,10 @@ export class SesionesGrupalesService {
         );
 
         const [aviso] = await this.avisos(manager, [nueva]);
-        if (aviso) await this.plan.avisarReprogramacion(manager, origen, destino, aviso);
+        if (aviso) {
+          await this.plan.avisarReprogramacion(manager, origen, destino, aviso);
+          await this.plan.avisarResponsable(manager, destino, [aviso]);
+        }
         return { participacionId: nueva.id, sesionGrupalId: destino.id };
       }),
     );
@@ -637,6 +663,23 @@ export class SesionesGrupalesService {
 
   // ── Helpers ───────────────────────────────────────────────────────────────────────────
 
+  /**
+   * The sessions this account may see: all of them for the global roles; for an entidad-bound
+   * one, those a company of its entidad has held a seat in (what its follow-ups already list)
+   * and those it runs itself.
+   */
+  private visibles(actor: JwtPayload): SelectQueryBuilder<SesionGrupal> {
+    const entidad = entidadDelAlcance(actor);
+    const consulta = this.db.manager.createQueryBuilder(SesionGrupal, 's');
+    if (!entidad) return consulta;
+    return consulta.where(
+      `(s.responsable_id = :yo OR EXISTS (
+         SELECT 1 FROM participaciones p JOIN seguimientos sg ON sg.id = p.seguimiento_id
+          WHERE p.sesion_grupal_id = s.id AND sg.entidad_id = :entidad))`,
+      { yo: actor.sub, entidad },
+    );
+  }
+
   private resumen(sesion: SesionGrupal) {
     return {
       id: sesion.id,
@@ -680,7 +723,8 @@ export class SesionesGrupalesService {
       .map((p) => ({ participacionId: p.id, empresaId: empresaDe.get(p.seguimientoId) as string }));
   }
 
-  private async conteos(ids: string[]) {
+  /** Seats per session. Given an `entidad`, only its companies', except in sessions `yo` runs. */
+  private async conteos(ids: string[], entidad: string | null, yo: string) {
     const resultado = new Map<string, { asignadas: number; asistieron: number; noAsistieron: number }>();
     if (!ids.length) return resultado;
     const filas: Array<{ sesion_grupal_id: string; asignadas: string; asistieron: string; no_asistieron: string }> = await this.db.query(
@@ -690,8 +734,11 @@ export class SesionesGrupalesService {
               count(*) FILTER (WHERE estado = 'NO_ASISTIO')             AS no_asistieron
          FROM participaciones
         WHERE sesion_grupal_id = ANY($1::uuid[])
+          AND ($2::uuid IS NULL
+               OR seguimiento_id IN (SELECT id FROM seguimientos WHERE entidad_id = $2::uuid)
+               OR sesion_grupal_id IN (SELECT id FROM sesiones_grupales WHERE responsable_id = $3::uuid))
         GROUP BY sesion_grupal_id`,
-      [ids],
+      [ids, entidad, yo],
     );
     for (const f of filas) {
       resultado.set(f.sesion_grupal_id, {
