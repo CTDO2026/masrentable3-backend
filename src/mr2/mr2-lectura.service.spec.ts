@@ -17,22 +17,15 @@ function acta(estado: SesionEstado, direccionamientos: string[]): Mr2Sesion {
   return { estado, direccionamientos } as Mr2Sesion;
 }
 
-describe('Mr2LecturaService.tienePlan', () => {
-  it('sí: acta firmada que incluye el direccionamiento del plan, entre otros', () => {
-    expect(servicio(PLAN).tienePlan(acta(SesionEstado.FIRMADA, [OTRO, PLAN]))).toBe(true);
+describe('Mr2LecturaService.actaVigente', () => {
+  it('sí: acta firmada, aunque no lleve el direccionamiento del plan', () => {
+    expect(servicio(PLAN).actaVigente(acta(SesionEstado.FIRMADA, [PLAN]))).toBe(true);
+    expect(servicio(PLAN).actaVigente(acta(SesionEstado.FIRMADA, [OTRO]))).toBe(true);
   });
 
-  it('no: firmada con otros direccionamientos', () => {
-    expect(servicio(PLAN).tienePlan(acta(SesionEstado.FIRMADA, [OTRO]))).toBe(false);
-  });
-
-  it('no: el acta ya no está firmada (anulada)', () => {
-    expect(servicio(PLAN).tienePlan(acta(SesionEstado.ANULADA, [PLAN]))).toBe(false);
-  });
-
-  it('no: sin direccionamiento configurado, o sin acta', () => {
-    expect(servicio(null).tienePlan(acta(SesionEstado.FIRMADA, [PLAN]))).toBe(false);
-    expect(servicio(PLAN).tienePlan(undefined)).toBe(false);
+  it('no: el acta se anuló o no existe', () => {
+    expect(servicio(PLAN).actaVigente(acta(SesionEstado.ANULADA, [PLAN]))).toBe(false);
+    expect(servicio(PLAN).actaVigente(undefined)).toBe(false);
   });
 });
 

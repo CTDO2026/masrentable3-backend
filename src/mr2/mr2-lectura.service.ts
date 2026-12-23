@@ -32,14 +32,12 @@ export class Mr2LecturaService {
    */
   readonly direccionamientoDelPlan: string | null;
 
-  /** Whether this acta sends its company to MasRentable3: signed, and directed to the plan. */
-  tienePlan(sesion: Mr2Sesion | undefined): boolean {
-    return (
-      !!sesion &&
-      !!this.direccionamientoDelPlan &&
-      sesion.estado === SesionEstado.FIRMADA &&
-      (sesion.direccionamientos ?? []).includes(this.direccionamientoDelPlan)
-    );
+  /**
+   * Whether the acta behind a follow-up still stands. The plan's direccionamiento is not
+   * required: companies attended before MasRentable3 were loaded without it.
+   */
+  actaVigente(sesion: Mr2Sesion | undefined): boolean {
+    return sesion?.estado === SesionEstado.FIRMADA;
   }
 
   direccionamiento(id: string): Promise<Mr2Direccionamiento | null> {

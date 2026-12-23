@@ -168,7 +168,7 @@ export class SeguimientosService {
         estado: fila.estado,
         iniciadoAt: fila.iniciadoAt,
         sesionId: fila.sesionId,
-        sesionVigente: this.mr2.tienePlan(sesion),
+        sesionVigente: this.mr2.actaVigente(sesion),
         progreso: { ...avance, porAsignar: Math.max(0, SESIONES_DEL_PLAN - avance.asistidas - avance.asignadas), total: SESIONES_DEL_PLAN },
         empresa: empresa
           ? {
